@@ -1,8 +1,9 @@
 const express = require('express');
+const fs = require('fs');
+const path = require('path');
 
 const app = express();
 
-const path = require('path');
 require('dotenv').config({ path: path.resolve(__dirname, '.env') });
 
 const db = require('./db');
@@ -47,8 +48,17 @@ app.use('/api/activities', activityRoutes);
 app.use("/api/attachments", attachmentRoutes);
 app.use("/api/attachment", attachmentRoutes);
 
-// Root endpoint - Elegant Status & Landing Page
+const frontendDistPath = path.resolve(__dirname, '..', 'frontend', 'dist');
+const frontendIndexPath = path.join(frontendDistPath, 'index.html');
+
+// Serve built React frontend static assets when available
+app.use(express.static(frontendDistPath, { index: false }));
+
+// Root endpoint - Serve unified React app when built, else API status landing page
 app.get('/', (req, res) => {
+    if (fs.existsSync(frontendIndexPath)) {
+        return res.sendFile(frontendIndexPath);
+    }
     res.send(`
 <!DOCTYPE html>
 <html lang="en">
@@ -116,10 +126,19 @@ app.get('/api/test-email', async (req, res) => {
     }
 });
 
+// SPA fallback for client-side routes when frontend build is present
+app.use((req, res, next) => {
+    if (req.method === 'GET' && !req.path.startsWith('/api') && fs.existsSync(frontendIndexPath)) {
+        return res.sendFile(frontendIndexPath);
+    }
+    next();
+});
+
 const { checkAndSendDueDateReminders } = require('./utils/dueDateService');
 
 app.listen(PORT, () => {
-    console.log(`Server is live on port ${PORT}`);
+    const modeLabel = fs.existsSync(frontendIndexPath) ? 'Frontend + API (unified)' : 'API only';
+    console.log(`Server is live on port ${PORT} [${modeLabel}]`);
 
     // Run due date reminder checks 10 seconds after boot (when DB is ready)
     setTimeout(() => {

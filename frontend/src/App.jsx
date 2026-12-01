@@ -46,8 +46,18 @@ import {
     Menu
 } from "lucide-react";
 
+const getApiBaseUrl = () => {
+    if (import.meta.env.VITE_API_BASE_URL) {
+        return import.meta.env.VITE_API_BASE_URL;
+    }
+    if (typeof window !== "undefined" && window.location.hostname.endsWith(".vercel.app")) {
+        return "https://taskflow-xyek.onrender.com/api";
+    }
+    return "/api";
+};
+
 const api = axios.create({
-    baseURL: import.meta.env.VITE_API_BASE_URL || "https://taskflow-xyek.onrender.com/api"
+    baseURL: getApiBaseUrl()
 });
 
 api.interceptors.request.use(config => {
