@@ -1,3 +1,4 @@
+const telemetry = require('./telemetry');
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
@@ -16,6 +17,13 @@ const bodyParser = require('body-parser');
 app.use(bodyParser.json());
 
 const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+
+if (telemetry.enabled && isServerless) {
+    app.use((req, res, next) => {
+        res.on('finish', () => telemetry.flushTelemetry());
+        next();
+    });
+}
 
 // Ensure MongoDB connection is ready before handling API requests (important on serverless cold starts)
 app.use(async (req, res, next) => {
