@@ -13,7 +13,10 @@ const { jwtAuthMiddleware } = require('../jwt');
 const { sendEmail } = require("../utils/emailService");
 const { attachmentUploadedTemplate } = require("../utils/emailTemplates");
 
-const uploadDir = path.join(__dirname, '..', 'uploads');
+const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+const uploadDir = isServerless
+    ? path.join(require('os').tmpdir(), 'taskflow-uploads')
+    : path.join(__dirname, '..', 'uploads');
 if (!fs.existsSync(uploadDir)) {
     fs.mkdirSync(uploadDir, { recursive: true });
 }
@@ -180,7 +183,8 @@ router.post(
                         return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
                     };
 
-                    const backendUrl = process.env.BACKEND_URL || "https://taskflow-xyek.onrender.com";
+                    const requestOrigin = req.get('host') ? `${req.protocol}://${req.get('host')}` : '';
+                    const backendUrl = process.env.BACKEND_URL || requestOrigin || "https://taskflow-xyek.onrender.com";
                     const frontendUrl = process.env.FRONTEND_URL || "https://taskflow-eta-ten-87.vercel.app";
                     const downloadUrl = `${backendUrl}/api/attachment/file/${attachment._id}`;
                     const taskUrl = `${frontendUrl}/?taskId=${task._id}&tab=attachments`;

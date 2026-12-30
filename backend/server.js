@@ -15,6 +15,21 @@ app.use(cors());
 const bodyParser = require('body-parser');
 app.use(bodyParser.json());
 
+const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+
+// Ensure MongoDB connection is ready before handling API requests (important on serverless cold starts)
+app.use(async (req, res, next) => {
+    if (req.path === '/' || req.path === '/health' || req.path === '/api/health') {
+        return next();
+    }
+    try {
+        await db.connectToDatabase();
+        next();
+    } catch (err) {
+        return res.status(500).json({ message: 'Database connection failed', error: err.message });
+    }
+});
+
 const userRoutes = require('./routes/userRoutes');
 const taskRoutes = require('./routes/taskRoutes');
 const projectRoutes = require('./routes/projectRoutes');
@@ -136,19 +151,34 @@ app.use((req, res, next) => {
 
 const { checkAndSendDueDateReminders } = require('./utils/dueDateService');
 
-app.listen(PORT, () => {
-    const modeLabel = fs.existsSync(frontendIndexPath) ? 'Frontend + API (unified)' : 'API only';
-    console.log(`Server is live on port ${PORT} [${modeLabel}]`);
-
-    // Run due date reminder checks 10 seconds after boot (when DB is ready)
-    setTimeout(() => {
-        console.log('[Scheduler] Running initial due date & overdue email check...');
-        checkAndSendDueDateReminders().catch(err => console.error('[Scheduler] Initial check error:', err.message));
-    }, 10000);
-
-    // Run recurring checks every 4 hours
-    setInterval(() => {
-        console.log('[Scheduler] Running scheduled due date & overdue check...');
-        checkAndSendDueDateReminders().catch(err => console.error('[Scheduler] Interval check error:', err.message));
-    }, 4 * 60 * 60 * 1000);
+// Cron-friendly endpoint for Vercel Cron or external triggers to run due-date reminders
+app.get('/api/cron/due-reminders', async (req, res) => {
+    try {
+        await db.connectToDatabase();
+        const result = await checkAndSendDueDateReminders();
+        res.status(200).json({ status: 'ok', result });
+    } catch (err) {
+        res.status(500).json({ status: 'error', message: err.message });
+    }
 });
+
+if (!isServerless) {
+    app.listen(PORT, () => {
+        const modeLabel = fs.existsSync(frontendIndexPath) ? 'Frontend + API (unified)' : 'API only';
+        console.log(`Server is live on port ${PORT} [${modeLabel}]`);
+
+        // Run due date reminder checks 10 seconds after boot (when DB is ready)
+        setTimeout(() => {
+            console.log('[Scheduler] Running initial due date & overdue email check...');
+            checkAndSendDueDateReminders().catch(err => console.error('[Scheduler] Initial check error:', err.message));
+        }, 10000);
+
+        // Run recurring checks every 4 hours
+        setInterval(() => {
+            console.log('[Scheduler] Running scheduled due date & overdue check...');
+            checkAndSendDueDateReminders().catch(err => console.error('[Scheduler] Interval check error:', err.message));
+        }, 4 * 60 * 60 * 1000);
+    });
+}
+
+module.exports = app;
