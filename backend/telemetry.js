@@ -1,6 +1,18 @@
 const path = require('path');
 require('dotenv').config({ path: path.resolve(__dirname, '.env') });
 
+const formatError = (err) => {
+    if (Array.isArray(err)) {
+        return err.map(formatError).join('; ');
+    }
+    if (!err) return 'Unknown error';
+    const parts = [];
+    if (err.code) parts.push(`code=${err.code}`);
+    if (err.message) parts.push(err.message);
+    if (err.data) parts.push(`data=${typeof err.data === 'string' ? err.data : JSON.stringify(err.data)}`);
+    return parts.length > 0 ? parts.join(' ') : String(err);
+};
+
 const initTelemetry = () => {
     const licenseKey = (process.env.NEW_RELIC_LICENSE_KEY || '').trim();
 
@@ -60,9 +72,11 @@ const initTelemetry = () => {
             sdk._tracerProvider;
 
         if (delegate && typeof delegate.forceFlush === 'function') {
-            const flushPromise = delegate.forceFlush().catch((err) => {
-                console.warn('⚠️ [Telemetry] Span flush error:', err.message);
-            });
+            const flushPromise = new Promise((resolve) => setImmediate(resolve))
+                .then(() => delegate.forceFlush())
+                .catch((err) => {
+                    console.warn('⚠️ [Telemetry] Span flush error:', formatError(err));
+                });
             try {
                 waitUntil(flushPromise);
             } catch (_) {
